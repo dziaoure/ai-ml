@@ -28,13 +28,6 @@ Learn a pricing strategy that maximizes expected revenue over time, while minimi
 
 
 ## Reinforcement Learning Setup
-Component	Description
-Agent	Pricing strategy
-Action	Select a price
-Reward	Revenue from purchase
-State	None (bandit problem)
-Feedback	Immediate
-Objective	Maximize cumulative reward
 
 | Component          | Description                |
 |--------------------|----------------------------|
