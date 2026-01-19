@@ -192,6 +192,15 @@ python -m src.score
 ```
 
 
+## Run the app
+
+Run the following command from the repository root.
+
+```bash
+./run_app.sh vwap-roster-classifier/app/app.py
+```
+
+
 ## Key Takeaways
 - ML is used as decision support, not automation
 - Ranking matters more than prediction
