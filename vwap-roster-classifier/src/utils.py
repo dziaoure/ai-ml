@@ -1,6 +1,8 @@
 from __future__ import annotations
 from pathlib import Path
 import pandas as pd
+import numpy as np
+
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -43,15 +45,25 @@ def normalize_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     df.columns = [c.strip().lower() for c in df.columns]
 
     rename_map = {
+        # date variants
         'time': 'date',
         'datetime': 'date',
         'timestamp': 'date',
-        'latest': 'close',      # Barchart uses Latest as close
+        'date': 'date',
+
+        # close variants
+        'latest': 'close',        # Barchart
         'last': 'close',
-        'close/last': 'close',
+        'close/last': 'close',    # Nasdaq
+        'close last': 'close',
+
+        # volume variants
+        'vol': 'volume',
+        'volume': 'volume',
+
+        # adjusted close (optional)
         'adj close': 'adj_close',
-        'adjclose': 'adj_close',
-        'vol': 'volume'
+        'adjclose': 'adj_close'
     }
 
     df = df.rename(columns = rename_map)
@@ -64,12 +76,28 @@ def normalize_ohlcv(df: pd.DataFrame) -> pd.DataFrame:
     
     df['date'] = pd.to_datetime(df['date']).dt.tz_localize(None)
 
+    # Clwan numeric strings like "$13.45" or "10,705,200"
+    def __clean_numeric(s: pd.Series) -> pd.Series:
+        # Convert to strings, strip currency symbols, commas, percent, plus signs, etc.
+        s = s.astype(str).str.strip()
+        s = s.str.replace(",", "", regex=False)
+        s = s.str.replace("$", "", regex=False)
+        s = s.str.replace("%", "", regex=False)
+        s = s.str.replace("+", "", regex=False)
+
+        # Handle blanks and non-values
+        s = s.replace({"": np.nan, "nan": np.nan, "None": np.nan, "--": np.nan, "N/A": np.nan})
+
+        return pd.to_numeric(s, errors="coerce")
+
     for c in ['open', 'high', 'low', 'close']:
-        df[c] = pd.to_numeric(df[c], errors='coerce')
+        df[c] = __clean_numeric(df[c])
 
-    df['volume'] = pd.to_numeric(df['volume'], errors='coerce').astype('float')
-
+    # Drop bad rows
+    #df['volume'] = pd.to_numeric(df['volume'], errors='coerce').astype('float')
     df = df.dropna(subset=['date', 'open', 'high', 'low', 'close', 'volume'])
+    
+    # Sort + de-dup
     df = df.sort_values('date').drop_duplicates(subset=['date'], keep='last')
 
     return df[['date', 'open', 'high', 'low', 'close', 'volume']]

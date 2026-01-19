@@ -60,7 +60,11 @@ def main(top_k: int = 10, min_conf: float = 0.55):
     latest['confidence'] = np.abs(p - 0.5) * 2  # 0..1 distance from 0.5
     latest['rank'] = latest['p_up'].rank(ascending=False, method='first').astype('int')
 
-    roster = latest[['date', 'ticker', 'close', 'p_up', 'confidence', 'rank',
+    latest['signal'] = 'NEUTRAL'
+    latest.loc[latest['p_up'] >= 0.6, 'signal'] = 'LONG'
+    latest.loc[latest['p_up'] <= 0.4, 'signal'] = 'SHORT'
+
+    roster = latest[['date', 'ticker', 'close', 'p_up', 'confidence', 'signal', 'rank', 
                      'dist_vwap_20', 'vwap_reclaim_20', 'vol_z20', 'ret_3d']].copy()
     
     roster = roster.sort_values('p_up', ascending=False)
@@ -70,7 +74,7 @@ def main(top_k: int = 10, min_conf: float = 0.55):
     out_path = OUT_DIR / 'roster.csv'
     roster.to_csv(out_path, index=False)
 
-    print(f'Daved: {out_path}')
+    print(f'Saved: {out_path}')
     print('\nTop roster (by p_up):')
     print(roster.head(top_k).to_string(index=False))
 

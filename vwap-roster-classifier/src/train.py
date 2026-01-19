@@ -12,6 +12,8 @@ from sklearn.metrics import roc_auc_score, accuracy_score, precision_score
 from sklearn.isotonic import IsotonicRegression
 
 from src.utils import PROJECT_ROOT, ensure_dir
+from src.metrics import precision_at_k, short_precision_at_k
+
 
 DATASET_PATH = PROJECT_ROOT / 'data' / 'features' / 'dataset.parquet'
 MODELS_DIR = PROJECT_ROOT / 'models'
@@ -68,6 +70,33 @@ def evaluate(name: str, y_true: np.ndarray, proba: np.ndarray):
     prec = precision_score(y_true, pred, zero_division=0)
     print(f'{name:>5s} | AUC={auc:.4f} ACC={acc:.4f} PREC={prec:.4f}')
 
+
+def rank_report(tag: str, y_true: np.ndarray, proba: np.ndarray):
+    for k in (3, 5, 10):
+        if len(y_true) >= k:
+            p_at_k = precision_at_k(y_true, proba, k)
+            s_at_k = short_precision_at_k(y_true, proba, k)
+            print(f'{tag:>5s} | P@{k}={p_at_k:.3f} SHort@{k}={s_at_k:.3f}')
+
+
+def bucket_report(y_true: np.ndarray, proba: np.ndarray):
+    conf = np.abs(proba - 0.5) * 2
+    bins = [0.0, 0.2, 0.4, 0.6, 0.8, 1.0]
+    
+    print('\nConfidence buckets (CAL):')
+
+    for lo, hi in zip(bins[:-1], bins[1:]):
+        m = (conf >= lo) & (conf < hi)
+        n = int(m.sum())
+
+        if n == 0:
+            continue
+
+        acc = float(((proba[m] >= 0.5).astype(int) == y_true[m]).mean())
+        pos_rate = float(y_true[m].mean())
+        print(f' conf({lo:.1f}, {hi:.1f}) n={n:4d} acc={acc:.3f} pos_rate={pos_rate:.3f}')
+
+
 def main():
     if not DATASET_PATH.exists():
         raise FileNotFoundError(f'Missing dataset: {DATASET_PATH}. Run: python -m src.make_dataset')
@@ -122,6 +151,15 @@ def main():
     evaluate('train', y_train, p_train_c)
     evaluate('val', y_val, p_val_c)
     evaluate('test', y_test, p_test_c)
+
+    bucket_report(y_test, p_test_c)
+
+    # Precision@K
+    print('\nRanking metrics (RAW):')
+    rank_report('Test', y_test, p_test)
+
+    print('\nRanking metrics (CAL):')
+    rank_report('Test', y_test, p_test_c)
 
     # Save artifacts
     dump(clf, MODELS_DIR / 'model.joblib')

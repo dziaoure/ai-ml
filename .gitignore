@@ -2,3 +2,14 @@
 .ipynb_checkpoints/
 anaconda_projects/
 __pycache__/
+
+# Data (generated / downloaded)
+data/raw/
+data/raw_manual/
+data/processed/roster_history/
+data/processed/roster.csv
+*.parquet
+*.csv
+
+# Models (generated)
+models/*.joblib
