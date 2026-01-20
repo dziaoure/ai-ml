@@ -60,6 +60,65 @@ def run_scoring() -> tuple[bool, str]:
         return False, f'Failed to run scoring: {e}'
 
 
+def run_cmd(cmd: list[str], cwd: Path) -> tuple[bool, str]:
+    '''
+    Runs a command ad returns (ok, combined_outout)
+    '''
+    try:
+        p = subprocess.run(
+            cmd,
+            cwd=str(cwd),
+            capture_output=True,
+            text=True,
+            check=False
+        )
+        out = (p.stdout or '') + ('\n' + p.stderr if p.stderr else '')
+        return (p.returncode == 0), out.strip()
+    except Exception as e:
+        return False, f'Failed to run command: {e}'
+    
+
+def model_artifacts_exist() -> bool:
+    return (ROOT / 'models' / 'model.joblib').exists() and (ROOT / 'models' / 'calibrator.joblib').exists() and (ROOT / 'models' / 'metadata.json').exists()
+
+
+def run_pipeline(skip_training: bool) -> list[tuple[str, bool, str]]:
+    '''
+    Runs the full pipeline sequentially:
+      ingest -> build_panel -> make_dataset -> score
+
+    If model artifacts don't exist, it will train and create them
+
+    Returns a list of [step_name, ok, output_text]
+    '''
+    steps = [
+        ('Ingest (src.ingest)', ['python', '-m', 'src.ingest']),
+        ('Build panel (src.build_panel)', ['python', '-m', 'src.build_panel']),
+        ('Make dataset (src.make_dataset)', ['python', '-m', 'src.make_dataset'])
+    ]
+
+    must_train = not skip_training or (not model_artifacts_exist())
+
+    if must_train:
+        steps.append(('Train (src.train)', ['python', '-m', 'src.train']))
+    else:
+        steps.append(('Train (skipped)', ['python', '-c', 'print("Training skipped: using existing model artifacts")']))
+
+    steps.append(('Score (src.score)', ['python', '-m', 'src.score']))
+    
+    results = []
+
+    for name, cmd in steps:
+        ok, out = run_cmd(cmd, cwd=ROOT)
+        results.append((name, ok, out))
+
+        if not ok:
+            # Stop on first failure to aboit cascading errors
+            break
+
+    return results
+
+
 def format_pct(x: str) -> str:
     if pd.isna(x):
         return ''
@@ -111,7 +170,7 @@ st.markdown(
 st.write('')
 
 #--------- Controls -----------
-colA, colB, colC = st.columns([2.0, 2.0, 1.0], vertical_alignment='bottom')
+colA, colB, colC, colD, colE = st.columns([1.0, 1.0, 1.5, 1.0, 1.5], vertical_alignment='bottom')
 
 with colA:
     top_k = st.slider('Top K', min_value=1, max_value=25, value=10, step=1)
@@ -120,10 +179,17 @@ with colB:
     conf_min = st.slider('Min Confidence', min_value=0.0, max_value=1.0, value=0.30, step=0.1)
 
 with colC:
-    refresh = st.button('Run scoring now', type='primary', width='stretch')
+    skip_training = st.checkbox('Skip Training (fast refresh)', value=True)
+
+with colD:
+    run_score_button = st.button('Run scoring now', type='primary', width='stretch')
+
+with colE:
+    run_all_button = st.button('One-Click Refresh', type='primary', width='stretch')
+
 
 #------- Run scoring on demand
-if refresh:
+if run_score_button:
     ok, out = run_scoring()
 
     if ok:
@@ -133,6 +199,29 @@ if refresh:
     
     with st.expander('Scoring output (stdout/stderr)'):
         st.code(out or '(no output)', language='text')
+
+# --- Run all steps of the pipeline
+if run_all_button:
+    with st.status('Running full pipeline...', expanded=True) as status:
+        results = run_pipeline(skip_training=skip_training)
+        all_ok = all(ok for _, ok, _ in results)
+
+        for step_name, ok, out in results:
+            if ok:
+                st.write(f'✅ {step_name}')
+            else:
+                 st.write(f'❌ {step_name}')
+
+            with st.expander(f'Logs: {step_name}'):
+                st.code(out or '(no output)', language='text')
+
+        if all_ok:
+            status.update(label='Pipeline completed successfully ✅', state='complete')
+            st.success('One-click refresh completed. Reloaded `roster.csv`')
+        else:
+            status.update(label='Pipeline failed ❌ (see logs above)', state='error')
+            st.error('Pipeline failed. Fix the failing step and try again.')
+
 
 # ---- Load roster
 df = load_roster(ROSTER_PATH)
